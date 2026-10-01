@@ -301,7 +301,10 @@ export default function DashboardPage() {
               <p className="text-sm font-medium text-teal-100 sm:text-base">Shop Manager</p>
               <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl md:text-4xl">Overview</h1>
               <p className="mt-2 max-w-lg text-sm leading-relaxed text-teal-50 sm:text-base">
-                Stock, cash collected, and credit at a glance.
+                Stock, cash collected, and credit at a glance.{" "}
+                <Link href="/reports" data-shot-ignore className="font-semibold text-white underline decoration-white/40 underline-offset-2 hover:decoration-white">
+                  Period report
+                </Link>
               </p>
             </div>
             <button

@@ -158,12 +158,13 @@ export async function PATCH(req: Request, { params }: Ctx) {
       saleId: id,
       productId: String(product._id),
       unitPrice: doc.unitPrice,
-      costPrice: product.costPrice,
+      profitPerUnit: doc.qty > 0 ? doc.profit / doc.qty : 0,
       allocations: doc.allocations.map((a: { partnerId?: unknown; qty: number }) => ({
         partnerId: a.partnerId ? String(a.partnerId) : null,
         qty: a.qty,
       })),
       label: `${product.name} · ${product.dimension}`,
+      occurredAt: doc.createdAt as Date,
     });
   }
 

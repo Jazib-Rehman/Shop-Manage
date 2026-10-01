@@ -107,7 +107,7 @@ export type Sale = {
 export type PartnerLedgerEntry = {
   id: string;
   partnerId: string;
-  type: "sale_share" | "payout" | "adjustment" | "investment" | "purchase_share" | "freight_share" | "loss_share" | "surplus_share" | "ownership_share";
+  type: "sale_share" | "sale_revenue" | "payout" | "adjustment" | "investment" | "purchase_share" | "freight_share" | "loss_share" | "surplus_share" | "ownership_share";
   amount: number;
   qty: number;
   saleId: string | null;

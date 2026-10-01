@@ -101,13 +101,10 @@ export async function DELETE(_req: Request, { params }: Ctx) {
       productId: String(line.productId),
       qty: line.qty,
       unitCost: line.unitCost,
+      freightPerUnit: 0,
       shares,
       label: product ? `${product.name} · ${product.dimension}` : "Purchase",
-    });
-    await PartnerLedger.deleteMany({
-      userId,
-      purchaseId: String(line._id),
-      type: "freight_share",
+      occurredAt: line.createdAt as Date,
     });
   }
 

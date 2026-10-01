@@ -1,5 +1,13 @@
 import { Schema, models, model, Types } from "mongoose";
 
+const ShareSchema = new Schema(
+  {
+    partnerId: { type: Types.ObjectId, ref: "Partner", required: true },
+    percent: { type: Number, required: true, min: 0, max: 100 },
+  },
+  { _id: false }
+);
+
 const PurchaseSchema = new Schema(
   {
     userId: { type: Types.ObjectId, ref: "User", required: true, index: true },
@@ -9,6 +17,8 @@ const PurchaseSchema = new Schema(
     total: { type: Number, required: true },
     description: { type: String, default: "" },
     tripId: { type: Types.ObjectId, ref: "Trip", default: null },
+    /** Ownership % at buy time — used for balance, not changed when stock shares edit. */
+    shares: { type: [ShareSchema], default: [] },
   },
   { timestamps: true }
 );

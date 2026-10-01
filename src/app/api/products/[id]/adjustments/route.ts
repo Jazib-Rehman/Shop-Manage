@@ -53,6 +53,7 @@ export async function POST(req: Request, { params }: Ctx) {
     qty: q,
     unitCost: Number(refreshed?.costPrice) || Number(product.costPrice) || 0,
     label: `${product.name} · ${product.dimension}`,
+    occurredAt: adj.createdAt as Date,
   });
 
   return NextResponse.json(

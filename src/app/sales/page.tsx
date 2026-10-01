@@ -5,7 +5,7 @@ import { toPng } from "html-to-image";
 import { useAlert } from "@/components/Alert";
 import { ProductSearchSelect } from "@/components/ProductSearchSelect";
 import { CustomerSelect } from "@/components/CustomerSelect";
-import { costPerLabel, money, pricePerLabel, profitPerLabel, qtyLabel, sqft, unitSuffix } from "@/lib/calc";
+import { money, pricePerLabel, qtyLabel, sqft, unitShort, unitSuffix } from "@/lib/calc";
 import {
   allocDisplay,
   allocFromInput,
@@ -49,7 +49,7 @@ export default function SalesPage() {
   const [origQty, setOrigQty] = useState(0);
   const [origProductId, setOrigProductId] = useState("");
   const [productId, setProductId] = useState("");
-  const [qty, setQty] = useState("1");
+  const [qty, setQty] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
   const [description, setDescription] = useState("");
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>("paid");
@@ -119,7 +119,7 @@ export default function SalesPage() {
     setOrigQty(0);
     setOrigProductId("");
     setProductId("");
-    setQty("1");
+    setQty("");
     setUnitPrice("");
     setDescription("");
     setPaymentStatus("paid");
@@ -821,6 +821,7 @@ export default function SalesPage() {
                         min="0.01"
                         max={available || undefined}
                         step="0.01"
+                        placeholder={selected?.unit === "piece" ? "e.g. 100" : "e.g. 500"}
                         value={qty}
                         onChange={(e) => {
                           const n = Math.min(Number(e.target.value) || 0, available || 0);
@@ -837,7 +838,16 @@ export default function SalesPage() {
                         </svg>
                         {pricePerLabel(selected?.unit)}
                       </span>
-                      <input className="input text-base" type="number" min="0" step="0.01" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} required />
+                      <input
+                        className="input text-base"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="e.g. 120"
+                        value={unitPrice}
+                        onChange={(e) => setUnitPrice(e.target.value)}
+                        required
+                      />
                     </label>
                   </div>
 
@@ -1029,29 +1039,32 @@ export default function SalesPage() {
         const r = detailOpen;
         const due = remainingBalance(r.total, r.amountPaid || 0);
         const prod = productOf(r.productId);
+        const u = prod?.unit;
+        const per = unitShort(u);
+        const costPer = r.qty > 0 ? r.costTotal / r.qty : 0;
+        const profitPer = r.qty > 0 ? r.profit / r.qty : 0;
+        const margin = r.total > 0 ? (r.profit / r.total) * 100 : 0;
         const saleAllocations = r.allocations?.length
           ? r.allocations
           : [{ partnerId: null, qty: r.qty }];
-        const profitPerSqFt = r.qty > 0 ? r.profit / r.qty : 0;
         const distributions = saleAllocations.map((a) => {
           const partner = a.partnerId
             ? shop.partners.find((p) => p.id === a.partnerId)
             : null;
-          const allocationProfit = a.qty * profitPerSqFt;
+          const shareProfit = a.qty * profitPer;
           const incomePercent = partner?.incomePercent ?? 100;
-          const income = partner
-            ? allocationProfit * (incomePercent / 100)
-            : allocationProfit;
-          return { ...a, partner, allocationProfit, incomePercent, income };
+          const credited = partner ? shareProfit * (incomePercent / 100) : shareProfit;
+          return { ...a, partner, shareProfit, incomePercent, credited };
         });
+        const hasPartners = distributions.some((d) => d.partner);
         const partnerProfit = distributions
           .filter((d) => d.partner)
-          .reduce((sum, d) => sum + d.income, 0);
+          .reduce((sum, d) => sum + d.credited, 0);
         const ownerProfit = r.profit - partnerProfit;
-        const row = (label: string, value: string) => (
+        const row = (label: string, value: string, strong?: boolean) => (
           <div className="flex justify-between gap-3 border-b border-zinc-100 py-2.5 text-base last:border-0">
-            <span className="font-medium text-zinc-600">{label}</span>
-            <span className="text-right font-bold tabular-nums text-zinc-900">{value}</span>
+            <span className={strong ? "font-semibold text-zinc-800" : "font-medium text-zinc-600"}>{label}</span>
+            <span className={`text-right tabular-nums ${strong ? "font-bold text-zinc-900" : "font-semibold text-zinc-900"}`}>{value}</span>
           </div>
         );
         return (
@@ -1067,7 +1080,12 @@ export default function SalesPage() {
                 <div className="min-w-0 flex-1">
                   <h2 className="text-xl font-bold text-zinc-900">Sale details</h2>
                   <p className="mt-0.5 truncate text-base text-zinc-600">
-                    {prod ? productLabel(prod) : nameOf(r.productId)} · {customerOf(r.customerId)}
+                    {prod ? productLabel(prod) : nameOf(r.productId)}
+                    {r.customerId ? ` · ${customerOf(r.customerId)}` : ""}
+                  </p>
+                  <p className="mt-0.5 text-sm text-zinc-500">
+                    {new Date(r.date).toLocaleString()}
+                    {r.description ? ` · ${r.description}` : ""}
                   </p>
                 </div>
                 <span className={`rounded-lg px-3 py-1 text-sm font-semibold ${statusStyle[r.paymentStatus]}`}>
@@ -1093,82 +1111,57 @@ export default function SalesPage() {
                 </button>
               </div>
               <div className="space-y-4 px-4 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-5">
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-xl bg-white p-3 ring-1 ring-zinc-200">
-                    <p className="text-sm font-medium text-zinc-500">Sale total</p>
-                    <p className="mt-1 text-lg font-bold tabular-nums text-zinc-900">{money(r.total)}</p>
-                  </div>
-                  <div className="rounded-xl bg-emerald-50 p-3 ring-1 ring-emerald-200">
-                    <p className="text-sm font-medium text-emerald-700">Gross profit</p>
-                    <p className="mt-1 text-lg font-bold tabular-nums text-emerald-800">{money(r.profit)}</p>
-                  </div>
-                  <div className="rounded-xl bg-teal-50 p-3 ring-1 ring-teal-200">
-                    <p className="text-sm font-medium text-teal-700">Your profit</p>
-                    <p className="mt-1 text-lg font-bold tabular-nums text-teal-900">{money(ownerProfit)}</p>
-                  </div>
-                </div>
+                <section className="rounded-xl bg-white p-4 ring-1 ring-zinc-200">
+                  <h3 className="mb-1 text-base font-bold text-zinc-900">
+                    Per {u === "piece" ? "piece" : "sq ft"}
+                  </h3>
+                  {row(`Sell price / ${per}`, money(r.unitPrice))}
+                  {row(`Landed cost / ${per}`, money(costPer))}
+                  {row(`Profit / ${per}`, money(profitPer), true)}
+                  {row("Margin", `${margin.toFixed(1)}%`)}
+                </section>
 
                 <section className="rounded-xl bg-white p-4 ring-1 ring-zinc-200">
-                  <h3 className="mb-2 text-base font-bold text-zinc-900">Sale breakdown</h3>
-                  {row("Date", new Date(r.date).toLocaleString())}
-                  {row("Customer", customerOf(r.customerId))}
-                  {row("Qty", sqft(r.qty, prod?.unit))}
-                  {row("Unit price", money(r.unitPrice))}
-                  {row(costPerLabel(prod?.unit), money(r.qty > 0 ? r.costTotal / r.qty : 0))}
-                  {row("Cost", money(r.costTotal))}
-                  {row(profitPerLabel(prod?.unit), money(profitPerSqFt))}
-                  {row("Margin", `${r.total > 0 ? ((r.profit / r.total) * 100).toFixed(1) : "0.0"}%`)}
-                  {row("Paid", money(r.amountPaid || 0))}
-                  {row("Due", money(due))}
-                  {row("Due date", r.dueDate ? new Date(r.dueDate).toLocaleDateString() : "—")}
-                  {row("Paid at", r.paidAt ? new Date(r.paidAt).toLocaleString() : "—")}
-                  {row("Description", r.description || "—")}
+                  <h3 className="mb-1 text-base font-bold text-zinc-900">Whole sale</h3>
+                  {row("Quantity", sqft(r.qty, u))}
+                  {row("Sale total", money(r.total))}
+                  {row("Total cost", money(r.costTotal))}
+                  {row("Gross profit", money(r.profit), true)}
                 </section>
 
-                <section>
-                  <div className="mb-2 flex items-end justify-between">
-                    <div>
-                      <h3 className="text-base font-bold text-zinc-900">Profit distribution</h3>
-                      <p className="text-sm text-zinc-500">Based on sold quantity and each partner&apos;s income %</p>
-                    </div>
-                    <span className="text-sm font-semibold text-zinc-600">Partners: {money(partnerProfit)}</span>
-                  </div>
-                  <div className="space-y-2">
-                    {distributions.map((d, index) => (
-                      <div key={`${d.partnerId ?? "you"}-${index}`} className="rounded-xl bg-white p-3.5 ring-1 ring-zinc-200">
-                        <div className="flex items-center justify-between gap-3">
-                          <div>
-                            <p className="text-lg font-bold text-zinc-900">{d.partner?.name ?? "You (owner)"}</p>
-                            <p className="text-sm text-zinc-600">
-                              {sqft(d.qty, prod?.unit)} · {r.qty > 0 ? ((d.qty / r.qty) * 100).toFixed(1) : "0.0"}% of sale
-                            </p>
-                          </div>
-                          <p className="text-lg font-bold tabular-nums text-emerald-700">{money(d.income)}</p>
-                        </div>
-                        <div className="mt-2 rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-700">
-                          Share profit {money(d.allocationProfit)}
-                          {d.partner && ` × ${d.incomePercent}% income = ${money(d.income)}`}
-                        </div>
-                      </div>
-                    ))}
-                    <div className="flex justify-between rounded-xl bg-teal-50 px-4 py-3.5 text-base ring-1 ring-teal-200">
-                      <span className="font-bold text-teal-800">Your total profit</span>
-                      <span className="text-lg font-bold tabular-nums text-teal-900">{money(ownerProfit)}</span>
-                    </div>
-                  </div>
+                <section className="rounded-xl bg-white p-4 ring-1 ring-zinc-200">
+                  <h3 className="mb-1 text-base font-bold text-zinc-900">Payment</h3>
+                  {row("Collected", money(r.amountPaid || 0))}
+                  {row("Still due", money(due), due > 0)}
+                  {r.dueDate && row("Due date", new Date(r.dueDate).toLocaleDateString())}
+                  {r.payments?.length > 0 &&
+                    r.payments.map((p) =>
+                      row(
+                        new Date(p.paidAt).toLocaleDateString() + (p.note ? ` · ${p.note}` : ""),
+                        money(p.amount)
+                      )
+                    )}
                 </section>
 
-                {r.payments?.length > 0 && (
+                {hasPartners && (
                   <section className="rounded-xl bg-white p-4 ring-1 ring-zinc-200">
-                    <h3 className="mb-2 text-base font-bold text-zinc-900">Payment history</h3>
-                    {r.payments.map((p) => (
-                      <div key={p.id}>
-                        {row(
-                          `${new Date(p.paidAt).toLocaleString()}${p.note ? ` · ${p.note}` : ""}`,
-                          money(p.amount)
-                        )}
+                    <h3 className="mb-1 text-base font-bold text-zinc-900">Profit share</h3>
+                    {distributions.map((d, index) => (
+                      <div key={`${d.partnerId ?? "you"}-${index}`} className="border-b border-zinc-100 py-2.5 last:border-0">
+                        <div className="flex justify-between gap-3">
+                          <span className="font-semibold text-zinc-800">{d.partner?.name ?? "You"}</span>
+                          <span className="font-bold tabular-nums text-emerald-700">{money(d.credited)}</span>
+                        </div>
+                        <p className="mt-0.5 text-sm text-zinc-500">
+                          {sqft(d.qty, u)}
+                          {d.partner ? ` · income ${d.incomePercent}% of ${money(d.shareProfit)}` : ""}
+                        </p>
                       </div>
                     ))}
+                    <div className="mt-2 flex justify-between rounded-lg bg-teal-50 px-3 py-2.5 text-base ring-1 ring-teal-200">
+                      <span className="font-bold text-teal-900">Your profit</span>
+                      <span className="font-bold tabular-nums text-teal-900">{money(ownerProfit)}</span>
+                    </div>
                   </section>
                 )}
               </div>

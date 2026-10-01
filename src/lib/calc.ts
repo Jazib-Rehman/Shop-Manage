@@ -6,6 +6,14 @@ export const money = (n: number) =>
     maximumFractionDigits: 2,
   })}`;
 
+/** Inclusive YYYY-MM-DD window. Empty from/to = unbounded. */
+export function inDateRange(iso: string, from = "", to = "") {
+  const d = iso.slice(0, 10);
+  if (from && d < from) return false;
+  if (to && d > to) return false;
+  return true;
+}
+
 export type QtyUnit = SizeUnit | null | undefined;
 
 /** "sq ft" | "piece" */

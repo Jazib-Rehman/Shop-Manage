@@ -95,9 +95,10 @@ export async function POST(req: Request) {
     saleId: String(doc._id),
     productId: String(product._id),
     unitPrice: price,
-    costPrice: product.costPrice,
+    profitPerUnit: q > 0 ? (total - costTotal) / q : 0,
     allocations,
     label: `${product.name} · ${product.dimension}`,
+    occurredAt: doc.createdAt as Date,
   });
 
   return NextResponse.json(mapSale(doc), { status: 201 });

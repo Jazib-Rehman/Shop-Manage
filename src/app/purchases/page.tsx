@@ -189,13 +189,7 @@ export default function PurchasesPage() {
         qty: q,
         unitCost: c,
         description,
-        ...(!editId
-          ? {
-              allocations: shareWith
-                ? allocations
-                : [{ partnerId: null, qty: q }],
-            }
-          : {}),
+        ...(!editId && shareWith ? { allocations } : {}),
       });
       close();
     } catch (err) {

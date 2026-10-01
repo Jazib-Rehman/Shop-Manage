@@ -31,6 +31,14 @@ const I = {
       <rect x="14" y="14" width="7" height="7" rx="1" />
     </>
   ),
+  reports: (
+    <>
+      <path d="M3 3v18h18" />
+      <path d="M7 16V9" />
+      <path d="M12 16v-5" />
+      <path d="M17 16V6" />
+    </>
+  ),
   inventory: (
     <>
       <path d="M12 3 4 7v10l8 4 8-4V7l-8-4Z" />
@@ -204,17 +212,30 @@ export function Sidebar() {
       <nav className="flex-1 overflow-y-auto px-3 py-4" onClick={(e) => {
         if ((e.target as HTMLElement).closest("a")) closeMenu();
       }}>
-        <Link
-          href="/"
-          className={`mb-5 flex items-center gap-3 rounded-xl px-3 py-3 text-base transition ${
-            path === "/"
-              ? "bg-teal-500/15 font-semibold text-teal-100 ring-1 ring-teal-500/25"
-              : "font-medium text-zinc-300 hover:bg-white/5 hover:text-white"
-          }`}
-        >
-          <Icon className="h-5 w-5 shrink-0">{I.dashboard}</Icon>
-          Dashboard
-        </Link>
+        <div className="mb-5 space-y-1">
+          <Link
+            href="/"
+            className={`flex items-center gap-3 rounded-xl px-3 py-3 text-base transition ${
+              path === "/"
+                ? "bg-teal-500/15 font-semibold text-teal-100 ring-1 ring-teal-500/25"
+                : "font-medium text-zinc-300 hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            <Icon className="h-5 w-5 shrink-0">{I.dashboard}</Icon>
+            Dashboard
+          </Link>
+          <Link
+            href="/reports"
+            className={`flex items-center gap-3 rounded-xl px-3 py-3 text-base transition ${
+              isActive("/reports")
+                ? "bg-teal-500/15 font-semibold text-teal-100 ring-1 ring-teal-500/25"
+                : "font-medium text-zinc-300 hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            <Icon className="h-5 w-5 shrink-0">{I.reports}</Icon>
+            Reports
+          </Link>
+        </div>
 
         <div className="space-y-4">
           {groups.map((group) => {

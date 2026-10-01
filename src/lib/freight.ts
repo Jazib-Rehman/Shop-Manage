@@ -19,3 +19,19 @@ export function freightPerSqFt(perTon: number, sqFtPerTon: number) {
   const rate = Number(sqFtPerTon) || 0;
   return rate > 0 ? (Number(perTon) || 0) / rate : 0;
 }
+
+function sqFtPerTonOf(p?: { sqFtPerTon?: number; tonsPerSqFt?: number }) {
+  return Number(p?.sqFtPerTon ?? p?.tonsPerSqFt) || 0;
+}
+
+/** Trip freight per unit for a purchase line (marble + freight = landed). */
+export function purchaseFreightPerUnit(
+  trip: { truckFare?: number; loadingCost?: number; unloadingCost?: number } | null | undefined,
+  product: { sqFtPerTon?: number; tonsPerSqFt?: number } | null | undefined
+) {
+  if (!trip) return 0;
+  return freightPerSqFt(
+    ratePerTon(trip.truckFare || 0, trip.loadingCost || 0, trip.unloadingCost || 0),
+    sqFtPerTonOf(product)
+  );
+}

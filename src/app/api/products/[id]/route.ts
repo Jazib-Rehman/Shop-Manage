@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { isAuthed, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { mapProduct } from "@/lib/map";
-import { syncOwnershipInvestment } from "@/lib/partner-ledger";
+import { syncProductPartnerLedgers } from "@/lib/partner-ledger";
 import { Product } from "@/models/Product";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -33,6 +33,6 @@ export async function PATCH(req: Request, { params }: Ctx) {
   }
 
   await doc.save();
-  if (sharesChanged) await syncOwnershipInvestment(userId, id);
+  if (sharesChanged) await syncProductPartnerLedgers(userId, id);
   return NextResponse.json(mapProduct(doc));
 }

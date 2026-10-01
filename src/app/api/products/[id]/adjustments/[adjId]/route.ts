@@ -48,6 +48,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
     qty: adj.qty,
     unitCost: Number(refreshed?.costPrice) || Number(product.costPrice) || 0,
     label: `${product.name} · ${product.dimension}`,
+    occurredAt: adj.createdAt as Date,
   });
 
   return NextResponse.json({

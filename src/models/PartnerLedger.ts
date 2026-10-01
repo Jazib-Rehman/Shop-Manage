@@ -8,6 +8,7 @@ const PartnerLedgerSchema = new Schema(
       type: String,
       enum: [
         "sale_share",
+        "sale_revenue",
         "payout",
         "adjustment",
         "investment",

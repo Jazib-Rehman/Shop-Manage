@@ -10,6 +10,7 @@
     "recalc-costs": "npx tsx --env-file=.env scripts/recalc-costs.ts",
     "resync-sale-ledger": "npx tsx --env-file=.env scripts/resync-sale-ledger.ts",
     "resync-purchase-ledger": "npx tsx --env-file=.env scripts/resync-purchase-ledger.ts",
+    "recalc-partner-balances": "npx tsx --env-file=.env scripts/recalc-partner-balances.ts",
     "migrate-shop-user": "npx tsx --env-file=.env scripts/migrate-shop-user.ts"
   },
   "dependencies": {

@@ -4,19 +4,20 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useAlert } from "@/components/Alert";
-import { money, sqft } from "@/lib/calc";
+import { inDateRange, money, sqft } from "@/lib/calc";
 import { mySharePercent, productLabel, type Partner, type PartnerLedgerEntry } from "@/lib/types";
 import { useShop } from "@/lib/store";
 
 type Breakdown = {
+  sale_revenue: number;
   sale_share: number;
   purchase_share: number;
-  freight_share: number;
   loss_share: number;
   surplus_share: number;
   payout: number;
   adjustment: number;
   investment: number;
+  ownership_share: number;
 };
 
 type Book = {
@@ -29,8 +30,42 @@ type Book = {
   entries: PartnerLedgerEntry[];
 };
 
-const DEBIT_TYPES = new Set(["payout", "loss_share"]);
-const INVESTMENT_TYPES = new Set(["purchase_share", "freight_share", "investment", "ownership_share"]);
+const DEBIT_TYPES = new Set(["payout", "loss_share", "purchase_share"]);
+const INVESTMENT_TYPES = new Set(["ownership_share", "investment"]);
+
+const TYPE_LABEL: Record<string, string> = {
+  sale_revenue: "Sale",
+  sale_share: "Sale profit",
+  purchase_share: "Purchase",
+  ownership_share: "Stock ownership",
+  loss_share: "Loss",
+  surplus_share: "Surplus",
+  investment: "Legacy investment",
+  payout: "Payout",
+  adjustment: "Adjustment",
+};
+
+const LEDGER_TYPES = [
+  { id: "", label: "All types" },
+  { id: "sale_revenue", label: "Sale" },
+  { id: "sale_share", label: "Sale profit" },
+  { id: "purchase_share", label: "Purchase" },
+  { id: "ownership_share", label: "Stock ownership" },
+  { id: "payout", label: "Payout" },
+  { id: "loss_share", label: "Loss" },
+  { id: "surplus_share", label: "Surplus" },
+  { id: "adjustment", label: "Adjustment" },
+  { id: "investment", label: "Legacy investment" },
+] as const;
+
+const LEDGER_DIRS = [
+  { id: "all", label: "All" },
+  { id: "in", label: "In" },
+  { id: "out", label: "Out" },
+  { id: "investment", label: "Stock" },
+] as const;
+
+const PAGE_SIZES = [10, 20, 50] as const;
 
 function lastNDays(n: number) {
   const out: string[] = [];
@@ -125,6 +160,13 @@ export default function PartnerBookPage() {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [ledgerType, setLedgerType] = useState("");
+  const [ledgerDir, setLedgerDir] = useState<(typeof LEDGER_DIRS)[number]["id"]>("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [ledgerSearch, setLedgerSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(20);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/partners/${id}/ledger`);
@@ -228,50 +270,90 @@ export default function PartnerBookPage() {
     };
   }, [book, days]);
 
+  const filteredLedger = useMemo(() => {
+    if (!book) return [];
+    let rows = book.entries;
+    if (ledgerType) rows = rows.filter((e) => e.type === ledgerType);
+    if (ledgerDir === "in") {
+      rows = rows.filter((e) => !DEBIT_TYPES.has(e.type) && !INVESTMENT_TYPES.has(e.type));
+    } else if (ledgerDir === "out") {
+      rows = rows.filter((e) => DEBIT_TYPES.has(e.type));
+    } else if (ledgerDir === "investment") {
+      rows = rows.filter((e) => INVESTMENT_TYPES.has(e.type));
+    }
+    if (dateFrom || dateTo) {
+      rows = rows.filter((e) => inDateRange(e.date, dateFrom, dateTo));
+    }
+    const q = ledgerSearch.trim().toLowerCase();
+    if (q) {
+      rows = rows.filter(
+        (e) =>
+          e.note.toLowerCase().includes(q) ||
+          (TYPE_LABEL[e.type] || e.type).toLowerCase().includes(q)
+      );
+    }
+    return rows;
+  }, [book, ledgerType, ledgerDir, dateFrom, dateTo, ledgerSearch]);
+
+  const pageCount = Math.max(1, Math.ceil(filteredLedger.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+
+  const pageEntries = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredLedger.slice(start, start + pageSize);
+  }, [filteredLedger, currentPage, pageSize]);
+
+  const ledgerFiltersActive =
+    !!ledgerType || ledgerDir !== "all" || !!dateFrom || !!dateTo || !!ledgerSearch.trim();
+
+  useEffect(() => {
+    setPage(1);
+  }, [ledgerType, ledgerDir, dateFrom, dateTo, ledgerSearch, pageSize]);
+
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
+
   if (error) return <p className="text-base font-medium text-red-700">{error}</p>;
   if (!book) return <p className="text-base text-zinc-600">Loading…</p>;
 
-  const typeLabel: Record<string, string> = {
-    sale_share: "Sale profit",
-    purchase_share: "Investment",
-    freight_share: "Freight",
-    ownership_share: "Ownership",
-    loss_share: "Loss",
-    surplus_share: "Surplus",
-    investment: "Legacy investment",
-    payout: "Payout",
-    adjustment: "Adjustment",
-  };
+  const typeLabel = TYPE_LABEL;
 
   const his = book.partner.incomePercent ?? 100;
   const b = book.breakdown || {
+    sale_revenue: 0,
     sale_share: 0,
     purchase_share: 0,
-    freight_share: 0,
     loss_share: 0,
     surplus_share: 0,
     payout: 0,
     adjustment: 0,
     investment: 0,
+    ownership_share: 0,
   };
-  const invested = book.invested ?? b.purchase_share + b.freight_share + b.investment;
   const flowTotal = Math.max(1, book.credit + book.debit);
 
   const stats = [
     {
-      label: "Sale profit",
-      value: money(b.sale_share),
-      color: "text-emerald-700",
+      label: "Total sales",
+      value: money(b.sale_revenue),
+      color: "text-teal-800",
       icon: <><path d="M12 2v20" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></>,
     },
     {
-      label: "Investment",
-      value: money(invested),
-      color: "text-teal-800",
+      label: "Sale profit",
+      value: money(b.sale_share),
+      color: "text-emerald-700",
+      icon: <><path d="M3 3v18h18" /><path d="M7 16v-5" /><path d="M12 16V8" /><path d="M17 16v-9" /></>,
+    },
+    {
+      label: "Stock allotment",
+      value: money(b.ownership_share),
+      color: "text-zinc-900",
       icon: (
         <>
-          <circle cx="8" cy="21" r="1" /><circle cx="19" cy="21" r="1" />
-          <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57L22 7H6" />
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+          <path d="M3.3 7 12 12l8.7-5" /><path d="M12 22V12" />
         </>
       ),
     },
@@ -321,13 +403,13 @@ export default function PartnerBookPage() {
             </p>
             <p className="mt-1 break-words text-2xl font-bold tabular-nums tracking-tight sm:text-3xl">{money(book.balance)}</p>
             <p className="mt-1 text-xs text-teal-100/80">
-              Profit − loss − payouts · Investment {money(invested)}
+              Sales + profit − purchases − loss − payouts
             </p>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map((s) => (
           <div key={s.label} className="min-w-0 rounded-2xl border border-zinc-300 bg-white p-3 shadow-sm sm:p-4">
             <p className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700 sm:text-sm">
@@ -411,14 +493,103 @@ export default function PartnerBookPage() {
           </button>
         </div>
 
+        <div className="space-y-3 border-b border-zinc-200 px-4 py-3.5">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <input
+              className="input text-sm"
+              type="search"
+              placeholder="Search note or type…"
+              value={ledgerSearch}
+              onChange={(e) => setLedgerSearch(e.target.value)}
+            />
+            <select
+              className="input text-sm"
+              value={ledgerType}
+              onChange={(e) => setLedgerType(e.target.value)}
+            >
+              {LEDGER_TYPES.map((t) => (
+                <option key={t.id || "all"} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+            <select
+              className="input text-sm"
+              value={ledgerDir}
+              onChange={(e) => setLedgerDir(e.target.value as (typeof LEDGER_DIRS)[number]["id"])}
+            >
+              {LEDGER_DIRS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+            <select
+              className="input text-sm"
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+            >
+              {PAGE_SIZES.map((n) => (
+                <option key={n} value={n}>
+                  {n} per page
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-zinc-700">
+              <span className="shrink-0 font-semibold">From</span>
+              <input
+                className="input min-w-0 flex-1 text-sm"
+                type="date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+              />
+            </label>
+            <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-zinc-700">
+              <span className="shrink-0 font-semibold">To</span>
+              <input
+                className="input min-w-0 flex-1 text-sm"
+                type="date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+              />
+            </label>
+            {ledgerFiltersActive && (
+              <button
+                type="button"
+                className="rounded-lg px-3 py-2 text-sm font-semibold text-teal-800 ring-1 ring-teal-200 hover:bg-teal-50"
+                onClick={() => {
+                  setLedgerType("");
+                  setLedgerDir("all");
+                  setDateFrom("");
+                  setDateTo("");
+                  setLedgerSearch("");
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+          <p className="text-sm text-zinc-600">
+            Showing {filteredLedger.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–
+            {Math.min(currentPage * pageSize, filteredLedger.length)} of {filteredLedger.length}
+            {ledgerFiltersActive && book.entries.length !== filteredLedger.length
+              ? ` (${book.entries.length} total)`
+              : ""}
+          </p>
+        </div>
+
         {/* Mobile cards */}
         <div className="divide-y divide-zinc-100 md:hidden">
-          {book.entries.length === 0 && (
+          {pageEntries.length === 0 && (
             <p className="px-4 py-10 text-center text-zinc-600">
-              No entries yet — shared purchases/sales appear here; record a payout when you pay them
+              {book.entries.length === 0
+                ? "No entries yet — shared purchases/sales appear here; record a payout when you pay them"
+                : "No entries match these filters"}
             </p>
           )}
-          {book.entries.map((e) => {
+          {pageEntries.map((e) => {
             const out = DEBIT_TYPES.has(e.type);
             const invest = INVESTMENT_TYPES.has(e.type);
             const canEdit = e.type === "payout";
@@ -503,14 +674,16 @@ export default function PartnerBookPage() {
               </tr>
             </thead>
             <tbody>
-              {book.entries.length === 0 && (
+              {pageEntries.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-zinc-600">
-                    No entries yet — shared purchases/sales appear here; record a payout when you pay them
+                    {book.entries.length === 0
+                      ? "No entries yet — shared purchases/sales appear here; record a payout when you pay them"
+                      : "No entries match these filters"}
                   </td>
                 </tr>
               )}
-              {book.entries.map((e) => {
+              {pageEntries.map((e) => {
                 const out = DEBIT_TYPES.has(e.type);
                 const invest = INVESTMENT_TYPES.has(e.type);
                 const canEdit = e.type === "payout";
@@ -575,6 +748,32 @@ export default function PartnerBookPage() {
             </tbody>
           </table>
         </div>
+
+        {filteredLedger.length > 0 && (
+          <div className="flex flex-col gap-3 border-t border-zinc-200 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm font-medium text-zinc-600">
+              Page {currentPage} of {pageCount}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="rounded-lg px-3 py-2 text-sm font-semibold text-zinc-700 ring-1 ring-zinc-200 disabled:opacity-40"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="rounded-lg px-3 py-2 text-sm font-semibold text-zinc-700 ring-1 ring-zinc-200 disabled:opacity-40"
+                disabled={currentPage >= pageCount}
+                onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {shared.length > 0 && (

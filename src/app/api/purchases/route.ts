@@ -30,27 +30,34 @@ export async function POST(req: Request) {
 
   if (allocations != null) {
     const alloc = allocations as SaleAllocation[];
-    const err = validateAllocations(q, alloc);
-    if (err) return NextResponse.json({ error: err }, { status: 400 });
-    purchaseShares = alloc
-      .filter((a) => a.partnerId && a.qty > 0)
-      .map((a) => ({
+    const partnerLines = alloc.filter((a) => a.partnerId && a.qty > 0);
+    if (partnerLines.length) {
+      const err = validateAllocations(q, alloc);
+      if (err) return NextResponse.json({ error: err }, { status: 400 });
+      purchaseShares = partnerLines.map((a) => ({
         partnerId: String(a.partnerId),
         percent: (a.qty / q) * 100,
       }));
-    product.set(
-      "shares",
-      mergeOwnershipShares(
-      product.stock,
-      product.shares.map((s: { partnerId: unknown; percent: number }) => ({
+      product.set(
+        "shares",
+        mergeOwnershipShares(
+          product.stock,
+          product.shares.map((s: { partnerId: unknown; percent: number }) => ({
+            partnerId: String(s.partnerId),
+            percent: s.percent,
+          })),
+          q,
+          alloc
+        )
+      );
+      await product.save();
+    } else {
+      // No partner split on this purchase → keep ownership; debit existing shares
+      purchaseShares = product.shares.map((s: { partnerId: unknown; percent: number }) => ({
         partnerId: String(s.partnerId),
         percent: s.percent,
-      })),
-      q,
-      alloc
-      )
-    );
-    await product.save();
+      }));
+    }
   } else if (shares != null) {
     const next = (shares as { partnerId: string; percent: number }[])
       .map((s) => ({ partnerId: s.partnerId, percent: Number(s.percent) || 0 }))
@@ -75,6 +82,7 @@ export async function POST(req: Request) {
     unitCost: cost,
     total: q * cost,
     description: String(description).trim(),
+    shares: purchaseShares,
   });
 
   await recalcProduct(productId);
@@ -87,6 +95,7 @@ export async function POST(req: Request) {
     unitCost: cost,
     shares: purchaseShares,
     label: `${product.name} · ${product.dimension}`,
+    occurredAt: doc.createdAt as Date,
   });
 
   return NextResponse.json(mapPurchase(doc), { status: 201 });

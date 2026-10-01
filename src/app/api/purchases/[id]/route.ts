@@ -4,8 +4,10 @@ import { db } from "@/lib/db";
 import { mapPurchase } from "@/lib/map";
 import { clearPurchaseLedger, syncPurchaseLedger } from "@/lib/partner-ledger";
 import { recalcProduct } from "@/lib/recalc-product";
+import { purchaseFreightPerUnit } from "@/lib/trip";
 import { Product } from "@/models/Product";
 import { Purchase } from "@/models/Purchase";
+import { Trip } from "@/models/Trip";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -50,17 +52,20 @@ export async function PATCH(req: Request, { params }: Ctx) {
 
   const product = await Product.findOne({ _id: doc.productId, userId });
   if (product) {
+    const trip = doc.tripId ? await Trip.findOne({ _id: doc.tripId, userId }).lean() : null;
     await syncPurchaseLedger({
       userId,
       purchaseId: String(doc._id),
       productId: String(product._id),
       qty: doc.qty,
       unitCost: doc.unitCost,
+      freightPerUnit: purchaseFreightPerUnit(trip, product),
       shares: product.shares.map((s: { partnerId: unknown; percent: number }) => ({
         partnerId: String(s.partnerId),
         percent: s.percent,
       })),
       label: `${product.name} · ${product.dimension}`,
+      occurredAt: doc.createdAt as Date,
     });
   }
 

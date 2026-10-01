@@ -21,12 +21,13 @@ async function main() {
         qty: a.qty,
       })
     );
+    const qty = Number(s.qty) || 0;
     await syncSaleLedger({
       userId: String(s.userId),
       saleId: String(s._id),
       productId: String(product._id),
-      unitPrice: s.unitPrice,
-      costPrice: product.costPrice,
+      unitPrice: Number(s.unitPrice) || 0,
+      profitPerUnit: qty > 0 ? (Number(s.profit) || 0) / qty : 0,
       allocations,
       label: `${product.name} · ${product.dimension}`,
     });

@@ -2,15 +2,16 @@ import { NextResponse } from "next/server";
 import { isAuthed, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { mapPartnerLedger } from "@/lib/map";
+import { chronologicalBalance } from "@/lib/partner-balance";
 import { Partner } from "@/models/Partner";
 import { PartnerLedger } from "@/models/PartnerLedger";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** Hits cash balance (what you can pay out). */
-const DEBIT = new Set(["payout", "loss_share"]);
-/** Stock capital — tracked separately, never drives balance negative. */
-const INVESTMENT = new Set(["purchase_share", "freight_share", "investment", "ownership_share"]);
+/** Debits cash balance. */
+const DEBIT = new Set(["payout", "loss_share", "purchase_share"]);
+/** Capital in stock — tracked for display, ownership only (not purchase cash flow). */
+const INVESTMENT = new Set(["investment", "ownership_share"]);
 
 export async function GET(_req: Request, { params }: Ctx) {
   const userId = await requireUser();
@@ -35,6 +36,8 @@ export async function GET(_req: Request, { params }: Ctx) {
     else credit += e.amount;
   }
 
+  const { balance, capital } = chronologicalBalance(entries);
+
   return NextResponse.json({
     partner: {
       id: String(partner._id),
@@ -44,12 +47,13 @@ export async function GET(_req: Request, { params }: Ctx) {
     },
     credit,
     debit,
-    balance: credit - debit,
+    balance,
+    capital,
     invested,
     breakdown: {
+      sale_revenue: entries.filter((e) => e.type === "sale_revenue").reduce((s, e) => s + e.amount, 0),
       sale_share: entries.filter((e) => e.type === "sale_share").reduce((s, e) => s + e.amount, 0),
       purchase_share: entries.filter((e) => e.type === "purchase_share").reduce((s, e) => s + e.amount, 0),
-      freight_share: entries.filter((e) => e.type === "freight_share").reduce((s, e) => s + e.amount, 0),
       loss_share: entries.filter((e) => e.type === "loss_share").reduce((s, e) => s + e.amount, 0),
       surplus_share: entries.filter((e) => e.type === "surplus_share").reduce((s, e) => s + e.amount, 0),
       payout: entries.filter((e) => e.type === "payout").reduce((s, e) => s + e.amount, 0),

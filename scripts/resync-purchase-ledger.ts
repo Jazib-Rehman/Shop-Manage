@@ -1,19 +1,14 @@
 /**
- * Backfill partner purchase_share debits from product ownership.
- * Uses current product.shares × purchase cost (+ trip freight when linked).
+ * Backfill partner purchase_share debits from product ownership (landed cost).
  *
  *   npm run resync-purchase-ledger
  */
-import { freightPerSqFt, ratePerTon } from "../src/lib/freight";
 import { db } from "../src/lib/db";
 import { syncPurchaseLedger } from "../src/lib/partner-ledger";
+import { purchaseFreightPerUnit } from "../src/lib/trip";
 import { Product } from "../src/models/Product";
 import { Purchase } from "../src/models/Purchase";
 import { Trip } from "../src/models/Trip";
-
-function rateOf(p?: { sqFtPerTon?: number; tonsPerSqFt?: number }) {
-  return Number(p?.sqFtPerTon ?? p?.tonsPerSqFt) || 0;
-}
 
 async function main() {
   await db();
@@ -54,29 +49,24 @@ async function main() {
       continue;
     }
 
-    let unitCost = Number(p.unitCost) || 0;
-    if (p.tripId) {
-      const trip = tripById.get(String(p.tripId));
-      if (trip) {
-        unitCost += freightPerSqFt(
-          ratePerTon(trip.truckFare || 0, trip.loadingCost || 0, trip.unloadingCost || 0),
-          rateOf(product)
-        );
-      }
-    }
+    const trip = p.tripId ? tripById.get(String(p.tripId)) : null;
+    const freightPerUnit = purchaseFreightPerUnit(trip, product);
+    const landed = (Number(p.unitCost) || 0) + freightPerUnit;
 
     await syncPurchaseLedger({
       userId: String(p.userId),
       purchaseId: String(p._id),
       productId: String(product._id),
       qty: p.qty,
-      unitCost,
+      unitCost: Number(p.unitCost) || 0,
+      freightPerUnit,
       shares,
       label: `${product.name} · ${product.dimension}`,
+      occurredAt: p.createdAt as Date,
     });
     synced++;
     console.log(
-      `  ${product.name} · ${product.dimension}: ${p.qty} ft @ ${unitCost.toFixed(2)} → ${shares.length} partner(s)`
+      `  ${product.name} · ${product.dimension}: ${p.qty} @ ${landed.toFixed(2)} landed → ${shares.length} partner(s)`
     );
   }
 
