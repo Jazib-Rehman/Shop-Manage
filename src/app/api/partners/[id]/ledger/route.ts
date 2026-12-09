@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { isAuthed, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { mapPartnerLedger } from "@/lib/map";
-import { chronologicalBalance } from "@/lib/partner-balance";
+import { partnerCashBalance, partnerStockValue } from "@/lib/partner-balance";
 import { Partner } from "@/models/Partner";
 import { PartnerLedger } from "@/models/PartnerLedger";
+import { Product } from "@/models/Product";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -36,7 +37,19 @@ export async function GET(_req: Request, { params }: Ctx) {
     else credit += e.amount;
   }
 
-  const { balance, capital } = chronologicalBalance(entries);
+  const products = await Product.find({ userId }).lean();
+  const stock = partnerStockValue(
+    products.map((p) => ({
+      stock: Number(p.stock) || 0,
+      costPrice: Number(p.costPrice) || 0,
+      shares: (p.shares ?? []).map((s: { partnerId: unknown; percent: number }) => ({
+        partnerId: String(s.partnerId),
+        percent: Number(s.percent) || 0,
+      })),
+    })),
+    id
+  );
+  const { balance } = partnerCashBalance(entries, stock);
 
   return NextResponse.json({
     partner: {
@@ -48,8 +61,8 @@ export async function GET(_req: Request, { params }: Ctx) {
     credit,
     debit,
     balance,
-    capital,
-    invested,
+    stock,
+    invested: stock,
     breakdown: {
       sale_revenue: entries.filter((e) => e.type === "sale_revenue").reduce((s, e) => s + e.amount, 0),
       sale_share: entries.filter((e) => e.type === "sale_share").reduce((s, e) => s + e.amount, 0),
@@ -73,7 +86,7 @@ export async function POST(req: Request, { params }: Ctx) {
   const partner = await Partner.findOne({ _id: id, userId });
   if (!partner) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const { type = "payout", amount, note = "" } = await req.json();
+  const { type = "payout", amount, note = "", date } = await req.json();
   const amt = Number(amount);
   if (amt <= 0) return NextResponse.json({ error: "Invalid amount" }, { status: 400 });
   if (type !== "payout" && type !== "adjustment") {
@@ -85,12 +98,14 @@ export async function POST(req: Request, { params }: Ctx) {
     adjustment: "Adjustment",
   };
 
+  const occurredAt = date ? new Date(`${String(date).slice(0, 10)}T12:00:00`) : new Date();
   const doc = await PartnerLedger.create({
     userId,
     partnerId: id,
     type,
     amount: amt,
     note: String(note).trim() || defaults[type] || type,
+    createdAt: occurredAt,
   });
 
   return NextResponse.json(mapPartnerLedger(doc), { status: 201 });

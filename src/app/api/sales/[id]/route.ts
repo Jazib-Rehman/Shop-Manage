@@ -3,6 +3,7 @@ import { defaultAllocations, validateAllocations } from "@/lib/allocations";
 import { isAuthed, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { mapSale } from "@/lib/map";
+import { parseEntryDate } from "@/lib/calc";
 import { clearSaleLedger, syncSaleLedger } from "@/lib/partner-ledger";
 import { paymentStatusFrom } from "@/lib/payment";
 import { recalcProduct } from "@/lib/recalc-product";
@@ -102,6 +103,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (body.dueDate !== undefined) {
     doc.dueDate = body.dueDate ? new Date(body.dueDate) : null;
   }
+  if (body.date != null) doc.date = parseEntryDate(body.date);
   if (body.allocations != null) {
     doc.allocations = body.allocations.map((a: { partnerId: string | null; qty: number }) => ({
       partnerId: a.partnerId || null,
@@ -164,7 +166,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
         qty: a.qty,
       })),
       label: `${product.name} · ${product.dimension}`,
-      occurredAt: doc.createdAt as Date,
+      occurredAt: (doc.date ?? doc.createdAt) as Date,
     });
   }
 

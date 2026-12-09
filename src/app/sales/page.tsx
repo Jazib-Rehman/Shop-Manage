@@ -5,7 +5,8 @@ import { toPng } from "html-to-image";
 import { useAlert } from "@/components/Alert";
 import { ProductSearchSelect } from "@/components/ProductSearchSelect";
 import { CustomerSelect } from "@/components/CustomerSelect";
-import { money, pricePerLabel, qtyLabel, sqft, unitShort, unitSuffix } from "@/lib/calc";
+import { DateInput } from "@/components/DateInput";
+import { money, pricePerLabel, qtyLabel, sqft, unitShort, unitSuffix, lastEntryDate, rememberEntryDate, parseEntryDate, ymd } from "@/lib/calc";
 import {
   allocDisplay,
   allocFromInput,
@@ -23,6 +24,12 @@ function dueInput(iso: string | null) {
   return iso.slice(0, 10);
 }
 
+function plusMonth(value: string) {
+  const d = parseEntryDate(value);
+  d.setMonth(d.getMonth() + 1);
+  return ymd(d);
+}
+
 const statusStyle: Record<PaymentStatus, string> = {
   paid: "bg-emerald-50 text-emerald-800",
   partial: "bg-sky-50 text-sky-900",
@@ -34,6 +41,34 @@ const statusLabel: Record<PaymentStatus, string> = {
   partial: "Partial",
   unpaid: "Unpaid",
 };
+
+type SortKey = "date" | "total" | "paid" | "due";
+
+function SortBtn({
+  label,
+  active,
+  dir,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  dir: "asc" | "desc";
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`inline-flex items-center gap-1 text-sm font-bold hover:text-zinc-900 ${active ? "text-zinc-900" : "text-zinc-700"}`}
+      onClick={onClick}
+    >
+      {label}
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className={`h-3.5 w-3.5 shrink-0 ${active ? "text-teal-700" : "text-zinc-400"}`} aria-hidden>
+        <path d="M8 3.5 4.5 7h7L8 3.5Z" opacity={active && dir === "asc" ? 1 : active ? 0.3 : 0.55} />
+        <path d="M8 12.5 11.5 9h-7L8 12.5Z" opacity={active && dir === "desc" ? 1 : active ? 0.3 : 0.55} />
+      </svg>
+    </button>
+  );
+}
 
 export default function SalesPage() {
   const shop = useShop();
@@ -56,6 +91,7 @@ export default function SalesPage() {
   const [amountPaidNow, setAmountPaidNow] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [date, setDate] = useState(lastEntryDate);
   const [allocations, setAllocations] = useState<SaleAllocation[]>([]);
   const [allocUnit, setAllocUnit] = useState<AllocUnit>("sqft");
   const [error, setError] = useState("");
@@ -69,6 +105,8 @@ export default function SalesPage() {
   const [fTo, setFTo] = useState("");
   const [fSearch, setFSearch] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [sortKey, setSortKey] = useState<SortKey>("date");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   useEffect(() => {
     if (!open && !payOpen && !detailOpen) return;
@@ -86,7 +124,7 @@ export default function SalesPage() {
   const { products, sales, customers } = shop;
   const rows = useMemo(() => {
     const today = new Date(new Date().toDateString());
-    return sales.filter((r) => {
+    const list = sales.filter((r) => {
       const prod = products.find((x) => x.id === r.productId);
       if (fName && prod?.name !== fName) return false;
       if (fSize && prod?.dimension !== fSize) return false;
@@ -110,9 +148,30 @@ export default function SalesPage() {
       }
       return true;
     });
-  }, [sales, products, customers, fName, fSize, fCustomer, fStatus, fFrom, fTo, fSearch]);
+    return list.sort((a, b) => {
+      const val = (r: Sale) => {
+        if (sortKey === "date") return new Date(r.date).getTime();
+        if (sortKey === "paid") return r.amountPaid || 0;
+        if (sortKey === "due") return remainingBalance(r.total, r.amountPaid || 0);
+        return r.total;
+      };
+      const d = val(a) - val(b);
+      return sortDir === "desc" ? -d : d;
+    });
+  }, [sales, products, customers, fName, fSize, fCustomer, fStatus, fFrom, fTo, fSearch, sortKey, sortDir]);
 
   if (!shop.ready) return <p className="text-zinc-500">Loading…</p>;
+
+  const toggleSort = (key: SortKey) => {
+    if (sortKey === key) setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    else {
+      setSortKey(key);
+      setSortDir("desc");
+    }
+  };
+  const sortBtn = (label: string, col: SortKey) => (
+    <SortBtn label={label} active={sortKey === col} dir={sortDir} onClick={() => toggleSort(col)} />
+  );
 
   const reset = () => {
     setEditId(null);
@@ -125,7 +184,8 @@ export default function SalesPage() {
     setPaymentStatus("paid");
     setAmountPaidNow("");
     setCustomerId("");
-    setDueDate("");
+    setDueDate(plusMonth(lastEntryDate()));
+    setDate(lastEntryDate());
     setAllocations([]);
     setAllocUnit("sqft");
     setError("");
@@ -153,6 +213,7 @@ export default function SalesPage() {
     setAmountPaidNow(String(r.amountPaid || 0));
     setCustomerId(r.customerId || "");
     setDueDate(dueInput(r.dueDate));
+    setDate(r.date.slice(0, 10));
     setAllocations(
       r.allocations?.length
         ? (() => {
@@ -251,6 +312,7 @@ export default function SalesPage() {
         amountPaid: paymentStatus === "partial" ? Number(amountPaidNow) || 0 : undefined,
         customerId: customerId || null,
         dueDate: paymentStatus !== "paid" && dueDate ? dueDate : null,
+        date,
         allocations:
           selected?.shares?.length
             ? allocations.length > 1
@@ -258,6 +320,7 @@ export default function SalesPage() {
               : defaultAllocations(q, selected)
             : undefined,
       });
+      rememberEntryDate(date);
       close();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -532,7 +595,7 @@ export default function SalesPage() {
               </svg>
               From date
             </span>
-            <input className="input text-base" type="date" value={fFrom} onChange={(e) => setFFrom(e.target.value)} />
+            <DateInput value={fFrom} onChange={setFFrom} placeholder="From" />
           </label>
           <label className="block space-y-1.5 rounded-xl border border-zinc-200 bg-white p-3 text-sm shadow-sm">
             <span className="flex items-center gap-1.5 font-semibold text-zinc-800">
@@ -541,7 +604,7 @@ export default function SalesPage() {
               </svg>
               To date
             </span>
-            <input className="input text-base" type="date" value={fTo} onChange={(e) => setFTo(e.target.value)} />
+            <DateInput value={fTo} onChange={setFTo} placeholder="To" />
           </label>
           <label className="block space-y-1.5 rounded-xl border border-zinc-200 bg-white p-3 text-sm shadow-sm">
             <span className="flex items-center gap-1.5 font-semibold text-zinc-800">
@@ -655,12 +718,12 @@ export default function SalesPage() {
         <table className="w-full text-left text-base">
           <thead className="border-b border-zinc-200 bg-zinc-50 text-sm font-semibold text-zinc-700">
             <tr>
-              <th className="px-4 py-3.5">Date</th>
+              <th className="px-4 py-3.5">{sortBtn("Date", "date")}</th>
               <th className="px-4 py-3.5">Marble</th>
               <th className="px-4 py-3.5">Customer</th>
-              <th className="px-4 py-3.5">Total</th>
-              <th className="px-4 py-3.5">Paid</th>
-              <th className="px-4 py-3.5">Due</th>
+              <th className="px-4 py-3.5">{sortBtn("Total", "total")}</th>
+              <th className="px-4 py-3.5">{sortBtn("Paid", "paid")}</th>
+              <th className="px-4 py-3.5">{sortBtn("Due", "due")}</th>
               <th className="px-4 py-3.5">Status</th>
               <th className="px-4 py-3.5 text-right">Actions</th>
             </tr>
@@ -807,6 +870,18 @@ export default function SalesPage() {
                     {selected && <span className="text-sm text-zinc-600">{sqft(available, selected.unit)} available</span>}
                   </label>
 
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-semibold text-zinc-800">Date</span>
+                    <DateInput
+                      value={date}
+                      onChange={(v) => {
+                        setDate(v);
+                        setDueDate(plusMonth(v));
+                      }}
+                      required
+                    />
+                  </label>
+
                   <div className="grid grid-cols-2 gap-3">
                     <label className="block space-y-1.5">
                       <span className="flex items-center gap-1.5 text-sm font-semibold text-zinc-800">
@@ -916,9 +991,15 @@ export default function SalesPage() {
               )}
 
               {editId && (
-                <p className="rounded-xl bg-zinc-50 px-4 py-3 text-base font-semibold text-zinc-800 ring-1 ring-zinc-200">
-                  {nameOf(productId)} · {sqft(qNum, selected?.unit)} · {money(revenue)}
-                </p>
+                <>
+                  <p className="rounded-xl bg-zinc-50 px-4 py-3 text-base font-semibold text-zinc-800 ring-1 ring-zinc-200">
+                    {nameOf(productId)} · {sqft(qNum, selected?.unit)} · {money(revenue)}
+                  </p>
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-semibold text-zinc-800">Date</span>
+                    <DateInput value={date} onChange={setDate} required />
+                  </label>
+                </>
               )}
 
               <fieldset className="space-y-3">
@@ -987,7 +1068,7 @@ export default function SalesPage() {
                         </svg>
                         Due date
                       </span>
-                      <input className="input text-base" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+                      <DateInput value={dueDate} onChange={setDueDate} placeholder="Due date" />
                     </label>
                   </div>
                 )}

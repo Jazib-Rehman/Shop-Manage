@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { inDateRange, money, sqft } from "@/lib/calc";
+import { DateInput } from "@/components/DateInput";
+import { PeriodSelect } from "@/components/PeriodSelect";
+import { datePresets, inDateRange, money, sqft, type PeriodId } from "@/lib/calc";
 import type { PartnerLedgerEntry, Trip } from "@/lib/types";
 import { useShop } from "@/lib/store";
 
@@ -10,34 +12,6 @@ const INVEST = new Set(["investment", "ownership_share"]);
 
 function sumType(entries: PartnerLedgerEntry[], type: string) {
   return entries.filter((e) => e.type === type).reduce((s, e) => s + e.amount, 0);
-}
-
-function ymd(d: Date) {
-  const x = new Date(d);
-  x.setHours(12, 0, 0, 0);
-  return x.toISOString().slice(0, 10);
-}
-
-function addDays(base: Date, n: number) {
-  const d = new Date(base);
-  d.setDate(d.getDate() + n);
-  return d;
-}
-
-function presets() {
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
-  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-  const yearStart = new Date(today.getFullYear(), 0, 1);
-  const weekStart = addDays(today, -((today.getDay() + 6) % 7));
-  return [
-    { id: "today", label: "Today", from: ymd(today), to: ymd(today) },
-    { id: "week", label: "This week", from: ymd(weekStart), to: ymd(today) },
-    { id: "month", label: "This month", from: ymd(monthStart), to: ymd(today) },
-    { id: "30", label: "30 days", from: ymd(addDays(today, -29)), to: ymd(today) },
-    { id: "year", label: "This year", from: ymd(yearStart), to: ymd(today) },
-    { id: "all", label: "All time", from: "", to: "" },
-  ] as const;
 }
 
 function Row({
@@ -91,7 +65,8 @@ function fmtPeriod(from: string, to: string) {
 
 export default function ReportsPage() {
   const shop = useShop();
-  const month = presets().find((p) => p.id === "month")!;
+  const month = datePresets().find((p) => p.id === "month")!;
+  const [preset, setPreset] = useState<PeriodId | "">("month");
   const [from, setFrom] = useState(month.from);
   const [to, setTo] = useState(month.to);
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -190,6 +165,7 @@ export default function ReportsPage() {
     const partnerPayout = partners.reduce((s, p) => s + p.payout, 0);
     const partnerNet = partners.reduce((s, p) => s + p.net, 0);
     const partnerInvested = partners.reduce((s, p) => s + p.invested, 0);
+    const ownerProfit = gross - partnerProfit;
 
     return {
       sales,
@@ -217,10 +193,11 @@ export default function ReportsPage() {
       partnerPayout,
       partnerNet,
       partnerInvested,
+      ownerProfit,
     };
   }, [shop.sales, shop.purchases, shop.expenses, shop.partners, trips, ledgers, from, to]);
 
-  const activePreset = presets().find((p) => p.from === from && p.to === to)?.id;
+  const activePreset = datePresets().find((p) => p.from === from && p.to === to)?.id ?? "";
 
   if (!shop.ready) {
     return (
@@ -240,43 +217,24 @@ export default function ReportsPage() {
 
       <div className="rounded-2xl border-2 border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
         <p className="mb-3 text-base font-semibold text-zinc-900">Choose dates</p>
-        <div className="flex flex-wrap gap-2.5">
-          {presets().map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => {
-                setFrom(p.from);
-                setTo(p.to);
-              }}
-              className={`min-h-11 rounded-xl px-4 py-2.5 text-base font-semibold transition ${
-                activePreset === p.id
-                  ? "bg-teal-800 text-white shadow-sm"
-                  : "bg-zinc-100 text-zinc-800 ring-1 ring-zinc-200 hover:bg-zinc-200"
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
+        <div className="max-w-xs">
+          <PeriodSelect
+            value={activePreset}
+            onChange={(id, f, t) => {
+              setPreset(id);
+              setFrom(f);
+              setTo(t);
+            }}
+          />
         </div>
         <div className="mt-5 grid grid-cols-1 gap-4 sm:max-w-lg sm:grid-cols-2">
           <label className="block">
             <span className="mb-1.5 block text-base font-semibold text-zinc-800">From</span>
-            <input
-              type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-              className="min-h-12 w-full rounded-xl border-2 border-zinc-300 px-3 py-2.5 text-base text-zinc-900"
-            />
+            <DateInput value={from} onChange={setFrom} placeholder="From" />
           </label>
           <label className="block">
             <span className="mb-1.5 block text-base font-semibold text-zinc-800">To</span>
-            <input
-              type="date"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              className="min-h-12 w-full rounded-xl border-2 border-zinc-300 px-3 py-2.5 text-base text-zinc-900"
-            />
+            <DateInput value={to} onChange={setTo} placeholder="To" />
           </label>
         </div>
       </div>
@@ -360,8 +318,10 @@ export default function ReportsPage() {
           <p className="mt-1 text-base text-zinc-600">Gross profit minus overheads</p>
           <div className="mt-2">
             <Row label="Gross profit" value={money(r.gross)} />
+            <Row label="Partners’ share" value={money(r.partnerProfit)} muted />
+            <Row label="Your profit" value={money(r.ownerProfit)} strong />
             <Row label="Overheads" value={money(r.overhead)} muted />
-            <Row label={r.result >= 0 ? "Profit" : "Loss"} value={money(r.result)} strong />
+            <Row label={r.result >= 0 ? "Operating result" : "Operating loss"} value={money(r.result)} strong />
           </div>
         </section>
       </div>
@@ -372,19 +332,28 @@ export default function ReportsPage() {
           {r.partners.length} partner{r.partners.length === 1 ? "" : "s"} with activity in this period
         </p>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {[
-            { k: "Profit share", v: money(r.partnerProfit) },
+            { k: "Your profit", v: money(r.ownerProfit), you: true },
+            { k: "Partners’ share", v: money(r.partnerProfit) },
             { k: "Payouts", v: money(r.partnerPayout) },
             { k: "Cash net", v: money(r.partnerNet) },
             { k: "Capital in", v: money(r.partnerInvested) },
           ].map((c) => (
-            <div key={c.k} className="rounded-xl bg-zinc-50 px-4 py-3 ring-1 ring-zinc-200">
-              <p className="text-base font-semibold text-zinc-700">{c.k}</p>
-              <p className="mt-1 text-xl font-bold tabular-nums text-zinc-900">{c.v}</p>
+            <div
+              key={c.k}
+              className={`rounded-xl px-4 py-3 ring-1 ${
+                c.you ? "bg-teal-50 ring-teal-600" : "bg-zinc-50 ring-zinc-200"
+              }`}
+            >
+              <p className={`text-base font-semibold ${c.you ? "text-teal-900" : "text-zinc-700"}`}>{c.k}</p>
+              <p className={`mt-1 text-xl font-bold tabular-nums ${c.you ? "text-teal-900" : "text-zinc-900"}`}>
+                {c.v}
+              </p>
             </div>
           ))}
         </div>
+        <p className="mt-3 text-base text-zinc-600">Your profit = gross profit − partners’ share</p>
 
         {r.partners.length === 0 ? (
           <p className="mt-5 text-base text-zinc-600">No partner ledger activity in this period.</p>

@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAlert } from "@/components/Alert";
+import { DateInput } from "@/components/DateInput";
 import { money, sqft, unitShort } from "@/lib/calc";
 import { freightPerSqFt, freightShare, lineTons, ratePerTon } from "@/lib/freight";
 import { useShop } from "@/lib/store";
@@ -477,7 +478,7 @@ export default function TripsPage() {
               </svg>
               From date
             </span>
-            <input className="input text-base" type="date" value={fFrom} onChange={(e) => setFFrom(e.target.value)} />
+            <DateInput value={fFrom} onChange={setFFrom} placeholder="From" />
           </label>
           <label className="block space-y-1.5 rounded-xl border border-zinc-200 bg-white p-3 text-sm shadow-sm">
             <span className="flex items-center gap-1.5 font-semibold text-zinc-800">
@@ -486,7 +487,7 @@ export default function TripsPage() {
               </svg>
               To date
             </span>
-            <input className="input text-base" type="date" value={fTo} onChange={(e) => setFTo(e.target.value)} />
+            <DateInput value={fTo} onChange={setFTo} placeholder="To" />
           </label>
           <label className="block space-y-1.5 rounded-xl border border-zinc-200 bg-white p-3 text-sm shadow-sm">
             <span className="flex items-center gap-1.5 font-semibold text-zinc-800">

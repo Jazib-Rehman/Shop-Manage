@@ -79,6 +79,7 @@ type ShopApi = ShopData & {
     description?: string;
     shares?: { partnerId: string; percent: number }[];
     allocations?: { partnerId: string | null; qty: number }[];
+    date?: string;
   }) => Promise<void>;
   deletePurchase: (id: string) => Promise<void>;
   saveSale: (input: {
@@ -92,6 +93,7 @@ type ShopApi = ShopData & {
     customerId?: string | null;
     dueDate?: string | null;
     allocations?: { partnerId: string | null; qty: number }[];
+    date?: string;
   }) => Promise<void>;
   addCustomerLocal: (c: ShopData["customers"][number]) => void;
   addSalePayment: (id: string, amount: number, note?: string) => Promise<void>;
@@ -192,6 +194,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
       description?: string;
       shares?: { partnerId: string; percent: number }[];
       allocations?: { partnerId: string | null; qty: number }[];
+      date?: string;
     }) => {
       await mutate(
         input.id ? `/api/purchases/${input.id}` : "/api/purchases",
@@ -219,6 +222,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
       customerId?: string | null;
       dueDate?: string | null;
       allocations?: { partnerId: string | null; qty: number }[];
+      date?: string;
     }) => {
       await mutate(
         input.id ? `/api/sales/${input.id}` : "/api/sales",

@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { isAuthed, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { mapPurchase } from "@/lib/map";
+import { parseEntryDate } from "@/lib/calc";
 import { clearPurchaseLedger, syncPurchaseLedger } from "@/lib/partner-ledger";
 import { recalcProduct } from "@/lib/recalc-product";
-import { purchaseFreightPerUnit } from "@/lib/trip";
+import { purchaseFreightPerUnit } from "@/lib/freight";
 import { Product } from "@/models/Product";
 import { Purchase } from "@/models/Purchase";
 import { Trip } from "@/models/Trip";
@@ -27,6 +28,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (body.qty != null) doc.qty = Number(body.qty);
   if (body.unitCost != null) doc.unitCost = Number(body.unitCost);
   if (body.description != null) doc.description = String(body.description).trim();
+  if (body.date != null) doc.date = parseEntryDate(body.date);
   doc.total = doc.qty * doc.unitCost;
   if (doc.qty <= 0 || doc.unitCost < 0) {
     return NextResponse.json({ error: "Invalid input" }, { status: 400 });
@@ -44,6 +46,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
         total: snapshot.total,
         description: snapshot.description,
         tripId: snapshot.tripId,
+        date: snapshot.date,
       });
       await recalcProduct(prevProductId);
       return NextResponse.json({ error: r.error }, { status: 400 });
@@ -65,7 +68,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
         percent: s.percent,
       })),
       label: `${product.name} · ${product.dimension}`,
-      occurredAt: doc.createdAt as Date,
+      occurredAt: (doc.date ?? doc.createdAt) as Date,
     });
   }
 

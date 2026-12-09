@@ -38,6 +38,7 @@ const SaleSchema = new Schema(
     customerId: { type: Types.ObjectId, ref: "Customer", default: null },
     dueDate: { type: Date, default: null },
     paidAt: { type: Date, default: null },
+    date: { type: Date, default: Date.now },
   },
   { timestamps: true }
 );

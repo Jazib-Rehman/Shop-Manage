@@ -5,7 +5,7 @@
  */
 import { db } from "../src/lib/db";
 import { syncPurchaseLedger } from "../src/lib/partner-ledger";
-import { purchaseFreightPerUnit } from "../src/lib/trip";
+import { purchaseFreightPerUnit } from "../src/lib/freight";
 import { Product } from "../src/models/Product";
 import { Purchase } from "../src/models/Purchase";
 import { Trip } from "../src/models/Trip";

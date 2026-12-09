@@ -14,7 +14,7 @@ import {
   syncSaleLedger,
 } from "../src/lib/partner-ledger";
 import { chronologicalBalance } from "../src/lib/partner-balance";
-import { purchaseFreightPerUnit } from "../src/lib/trip";
+import { purchaseFreightPerUnit } from "../src/lib/freight";
 import { Partner } from "../src/models/Partner";
 import { PartnerLedger } from "../src/models/PartnerLedger";
 import { Product } from "../src/models/Product";

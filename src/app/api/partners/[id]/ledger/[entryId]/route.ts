@@ -33,6 +33,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
     doc.amount = amt;
   }
   if (body.note != null) doc.note = String(body.note).trim();
+  if (body.date != null) {
+    doc.set("createdAt", new Date(`${String(body.date).slice(0, 10)}T12:00:00`));
+  }
   await doc.save();
   return NextResponse.json(mapPartnerLedger(doc));
 }

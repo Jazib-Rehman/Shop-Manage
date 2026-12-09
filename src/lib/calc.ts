@@ -6,6 +6,63 @@ export const money = (n: number) =>
     maximumFractionDigits: 2,
   })}`;
 
+const LAST_ENTRY_DATE = "sm-last-entry-date";
+
+/** Local YYYY-MM-DD. */
+export function ymd(d: Date | string = new Date()) {
+  if (typeof d === "string" && /^\d{4}-\d{2}-\d{2}/.test(d)) return d.slice(0, 10);
+  const x = d instanceof Date ? d : new Date(d);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+}
+
+export function parseEntryDate(value?: string | null) {
+  const s = value ? ymd(value) : ymd();
+  const [y, m, day] = s.split("-").map(Number);
+  if (!y || !m || !day) return new Date();
+  return new Date(y, m - 1, day, 12, 0, 0);
+}
+
+export function lastEntryDate() {
+  if (typeof window === "undefined") return ymd();
+  return localStorage.getItem(LAST_ENTRY_DATE) || ymd();
+}
+
+export function rememberEntryDate(value: string) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(LAST_ENTRY_DATE, ymd(value));
+}
+
+function addDays(base: Date, n: number) {
+  const d = new Date(base);
+  d.setDate(d.getDate() + n);
+  return d;
+}
+
+export function datePresets() {
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const weekStart = addDays(today, -((today.getDay() + 6) % 7));
+  const lastWeekStart = addDays(weekStart, -7);
+  const lastWeekEnd = addDays(weekStart, -1);
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  const lastMonthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+  const lastMonthEnd = addDays(monthStart, -1);
+  const yearStart = new Date(today.getFullYear(), 0, 1);
+  return [
+    { id: "today", label: "Today", from: ymd(today), to: ymd(today) },
+    { id: "week", label: "This week", from: ymd(weekStart), to: ymd(today) },
+    { id: "lastWeek", label: "Last week", from: ymd(lastWeekStart), to: ymd(lastWeekEnd) },
+    { id: "month", label: "This month", from: ymd(monthStart), to: ymd(today) },
+    { id: "lastMonth", label: "Last month", from: ymd(lastMonthStart), to: ymd(lastMonthEnd) },
+    { id: "30", label: "30 days", from: ymd(addDays(today, -29)), to: ymd(today) },
+    { id: "year", label: "This year", from: ymd(yearStart), to: ymd(today) },
+    { id: "all", label: "All time", from: "", to: "" },
+  ] as const;
+}
+
+export type PeriodId = ReturnType<typeof datePresets>[number]["id"];
+
 /** Inclusive YYYY-MM-DD window. Empty from/to = unbounded. */
 export function inDateRange(iso: string, from = "", to = "") {
   const d = iso.slice(0, 10);

@@ -6,6 +6,7 @@ import {
 } from "@/lib/allocations";
 import { isAuthed, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { parseEntryDate } from "@/lib/calc";
 import { mapPurchase } from "@/lib/map";
 import { syncPurchaseLedger } from "@/lib/partner-ledger";
 import { recalcProduct } from "@/lib/recalc-product";
@@ -16,7 +17,7 @@ export async function POST(req: Request) {
   const userId = await requireUser();
   if (!isAuthed(userId)) return userId;
   await db();
-  const { productId, qty, unitCost, description = "", allocations, shares } = await req.json();
+  const { productId, qty, unitCost, description = "", allocations, shares, date } = await req.json();
   const q = Number(qty);
   const cost = Number(unitCost);
   if (!productId || q <= 0 || cost < 0) {
@@ -83,6 +84,7 @@ export async function POST(req: Request) {
     total: q * cost,
     description: String(description).trim(),
     shares: purchaseShares,
+    date: parseEntryDate(date),
   });
 
   await recalcProduct(productId);
@@ -95,7 +97,7 @@ export async function POST(req: Request) {
     unitCost: cost,
     shares: purchaseShares,
     label: `${product.name} · ${product.dimension}`,
-    occurredAt: doc.createdAt as Date,
+    occurredAt: (doc.date ?? doc.createdAt) as Date,
   });
 
   return NextResponse.json(mapPurchase(doc), { status: 201 });

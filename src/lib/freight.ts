@@ -20,7 +20,7 @@ export function freightPerSqFt(perTon: number, sqFtPerTon: number) {
   return rate > 0 ? (Number(perTon) || 0) / rate : 0;
 }
 
-function sqFtPerTonOf(p?: { sqFtPerTon?: number; tonsPerSqFt?: number }) {
+function sqFtPerTonOf(p?: { sqFtPerTon?: number; tonsPerSqFt?: number } | null) {
   return Number(p?.sqFtPerTon ?? p?.tonsPerSqFt) || 0;
 }
 

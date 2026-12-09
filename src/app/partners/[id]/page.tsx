@@ -2,9 +2,13 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { toPng } from "html-to-image";
 import { useAlert } from "@/components/Alert";
-import { inDateRange, money, sqft } from "@/lib/calc";
+import { DateInput } from "@/components/DateInput";
+import { PeriodSelect } from "@/components/PeriodSelect";
+import { datePresets, inDateRange, money, sqft, ymd, type PeriodId } from "@/lib/calc";
+import { partnerStockValue } from "@/lib/partner-balance";
 import { mySharePercent, productLabel, type Partner, type PartnerLedgerEntry } from "@/lib/types";
 import { useShop } from "@/lib/store";
 
@@ -25,6 +29,7 @@ type Book = {
   credit: number;
   debit: number;
   balance: number;
+  stock?: number;
   invested: number;
   breakdown: Breakdown;
   entries: PartnerLedgerEntry[];
@@ -159,14 +164,19 @@ export default function PartnerBookPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  const [entryDate, setEntryDate] = useState(ymd());
   const [saving, setSaving] = useState(false);
+  const monthPreset = datePresets().find((p) => p.id === "month")!;
+  const [period, setPeriod] = useState<PeriodId | "">("month");
   const [ledgerType, setLedgerType] = useState("");
   const [ledgerDir, setLedgerDir] = useState<(typeof LEDGER_DIRS)[number]["id"]>("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [dateFrom, setDateFrom] = useState(monthPreset.from);
+  const [dateTo, setDateTo] = useState(monthPreset.to);
   const [ledgerSearch, setLedgerSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(20);
+  const [snapping, setSnapping] = useState(false);
+  const shotRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/partners/${id}/ledger`);
@@ -187,12 +197,14 @@ export default function PartnerBookPage() {
     setEditId(null);
     setAmount("");
     setNote("");
+    setEntryDate(ymd());
   };
 
   const openCreate = () => {
     setEditId(null);
     setAmount("");
     setNote("");
+    setEntryDate(ymd());
     setEntryOpen(true);
   };
 
@@ -201,6 +213,7 @@ export default function PartnerBookPage() {
     setEditId(e.id);
     setAmount(String(e.amount));
     setNote(e.note || "");
+    setEntryDate(ymd(e.date));
     setEntryOpen(true);
   };
 
@@ -213,7 +226,7 @@ export default function PartnerBookPage() {
         {
           method: editId ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "payout", amount: Number(amount), note }),
+          body: JSON.stringify({ type: "payout", amount: Number(amount), note, date: entryDate }),
         }
       );
       const data = await res.json();
@@ -304,7 +317,7 @@ export default function PartnerBookPage() {
   }, [filteredLedger, currentPage, pageSize]);
 
   const ledgerFiltersActive =
-    !!ledgerType || ledgerDir !== "all" || !!dateFrom || !!dateTo || !!ledgerSearch.trim();
+    !!ledgerType || ledgerDir !== "all" || !!ledgerSearch.trim();
 
   useEffect(() => {
     setPage(1);
@@ -320,18 +333,32 @@ export default function PartnerBookPage() {
   const typeLabel = TYPE_LABEL;
 
   const his = book.partner.incomePercent ?? 100;
-  const b = book.breakdown || {
-    sale_revenue: 0,
-    sale_share: 0,
-    purchase_share: 0,
-    loss_share: 0,
-    surplus_share: 0,
-    payout: 0,
-    adjustment: 0,
-    investment: 0,
-    ownership_share: 0,
+  const periodEntries = book.entries.filter((e) => inDateRange(e.date, dateFrom, dateTo));
+  const sumType = (type: string) =>
+    periodEntries.filter((e) => e.type === type).reduce((s, e) => s + e.amount, 0);
+  let periodCredit = 0;
+  let periodDebit = 0;
+  for (const e of periodEntries) {
+    if (INVESTMENT_TYPES.has(e.type)) continue;
+    else if (DEBIT_TYPES.has(e.type)) periodDebit += e.amount;
+    else periodCredit += e.amount;
+  }
+  const stockAllotment =
+    book.stock ??
+    partnerStockValue(shop.products, id);
+  const b = {
+    sale_revenue: sumType("sale_revenue"),
+    sale_share: sumType("sale_share"),
+    purchase_share: sumType("purchase_share"),
+    loss_share: sumType("loss_share"),
+    surplus_share: sumType("surplus_share"),
+    payout: sumType("payout"),
+    adjustment: sumType("adjustment"),
+    investment: sumType("investment"),
+    ownership_share: sumType("ownership_share"),
   };
-  const flowTotal = Math.max(1, book.credit + book.debit);
+  const flowTotal = Math.max(1, periodCredit + periodDebit);
+  const activePeriod = datePresets().find((p) => p.from === dateFrom && p.to === dateTo)?.id ?? "";
 
   const stats = [
     {
@@ -341,21 +368,10 @@ export default function PartnerBookPage() {
       icon: <><path d="M12 2v20" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></>,
     },
     {
-      label: "Sale profit",
+      label: "Profit share",
       value: money(b.sale_share),
       color: "text-emerald-700",
       icon: <><path d="M3 3v18h18" /><path d="M7 16v-5" /><path d="M12 16V8" /><path d="M17 16v-9" /></>,
-    },
-    {
-      label: "Stock allotment",
-      value: money(b.ownership_share),
-      color: "text-zinc-900",
-      icon: (
-        <>
-          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-          <path d="M3.3 7 12 12l8.7-5" /><path d="M12 22V12" />
-        </>
-      ),
     },
     {
       label: "Payouts",
@@ -365,8 +381,120 @@ export default function PartnerBookPage() {
     },
   ];
 
+  const downloadShot = async () => {
+    const el = shotRef.current;
+    if (!el) return;
+    setSnapping(true);
+    el.style.left = "0";
+    el.style.top = "0";
+    el.style.opacity = "1";
+    try {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const dataUrl = await toPng(el, {
+        cacheBust: true,
+        pixelRatio: 2,
+        backgroundColor: "#134e4a",
+        width: 640,
+        height: el.scrollHeight,
+        style: { left: "0", top: "0", opacity: "1", transform: "none" },
+      });
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = `${book.partner.name.replace(/\s+/g, "-").toLowerCase()}-${dateFrom || "all"}-${dateTo || "all"}.png`;
+      a.click();
+    } finally {
+      el.style.left = "-9999px";
+      el.style.top = "0";
+      el.style.opacity = "0";
+      setSnapping(false);
+    }
+  };
+
+  const shotBox: CSSProperties = {
+    background: "#1a6b63",
+    borderRadius: 16,
+    padding: "16px 18px",
+    color: "#ffffff",
+  };
+  const shotLabel: CSSProperties = {
+    margin: 0,
+    fontSize: 12,
+    fontWeight: 700,
+    letterSpacing: "0.06em",
+    textTransform: "uppercase",
+    color: "#b6e2dc",
+  };
+  const shotValue: CSSProperties = {
+    margin: "6px 0 0",
+    fontSize: 26,
+    fontWeight: 800,
+    fontVariantNumeric: "tabular-nums",
+    color: "#ffffff",
+  };
+
   return (
     <div className="space-y-5 sm:space-y-6">
+      <div
+        ref={shotRef}
+        aria-hidden
+        style={{
+          position: "fixed",
+          left: -9999,
+          top: 0,
+          width: 640,
+          opacity: 0,
+          pointerEvents: "none",
+          zIndex: -1,
+          boxSizing: "border-box",
+          background: "#134e4a",
+          color: "#ffffff",
+          borderRadius: 24,
+          padding: "28px 32px 32px",
+          fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif",
+        }}
+      >
+        <p style={{ margin: 0, fontSize: 13, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: "#99d5ce" }}>
+          Partner summary
+        </p>
+        <h2 style={{ margin: "8px 0 0", fontSize: 32, fontWeight: 800, color: "#ffffff" }}>{book.partner.name}</h2>
+        <div style={{ marginTop: 20, background: "#ffffff", borderRadius: 16, padding: "14px 18px", color: "#18181b" }}>
+          <p style={{ margin: 0, fontSize: 12, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "#71717a" }}>
+            Date range
+          </p>
+          <p style={{ margin: "6px 0 0", fontSize: 20, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
+            From <span style={{ color: "#0f766e" }}>{dateFrom || "all"}</span>
+            {"  →  "}
+            To <span style={{ color: "#0f766e" }}>{dateTo || "all"}</span>
+          </p>
+        </div>
+        <div style={{ marginTop: 16, background: "#ffffff", borderRadius: 16, padding: "22px 18px", textAlign: "center" }}>
+          <p style={{ margin: 0, fontSize: 14, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "#047857" }}>
+            Profit share
+          </p>
+          <p style={{ margin: "10px 0 0", fontSize: 48, fontWeight: 900, fontVariantNumeric: "tabular-nums", color: "#047857" }}>
+            {money(b.sale_share)}
+          </p>
+        </div>
+        <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div style={shotBox}>
+            <p style={shotLabel}>Total sales</p>
+            <p style={shotValue}>{money(b.sale_revenue)}</p>
+          </div>
+          <div style={shotBox}>
+            <p style={shotLabel}>Payouts</p>
+            <p style={shotValue}>{money(b.payout)}</p>
+          </div>
+          <div style={shotBox}>
+            <p style={shotLabel}>Balance</p>
+            <p style={shotValue}>{money(book.balance)}</p>
+          </div>
+          <div style={shotBox}>
+            <p style={shotLabel}>Stock allotment</p>
+            <p style={shotValue}>{money(stockAllotment)}</p>
+          </div>
+        </div>
+      </div>
+
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-800 via-teal-900 to-teal-700 px-4 py-5 text-white shadow-sm sm:px-6 sm:py-7">
         <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
         <Link
@@ -376,9 +504,9 @@ export default function PartnerBookPage() {
           <Icon className="h-4 w-4"><path d="m15 18-6-6 6-6" /></Icon>
           Partners
         </Link>
-        <div className="mt-3 flex flex-col gap-4 sm:mt-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-          <div className="flex min-w-0 items-start gap-3">
-            <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 sm:h-12 sm:w-12">
+        <div className="mt-3 flex flex-col gap-4 sm:mt-4 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 sm:h-12 sm:w-12">
               <Icon className="h-5 w-5 sm:h-6 sm:w-6">
                 <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
                 <circle cx="12" cy="7" r="4" />
@@ -386,7 +514,7 @@ export default function PartnerBookPage() {
             </span>
             <div className="min-w-0">
               <h1 className="break-words text-2xl font-bold tracking-tight sm:text-3xl">{book.partner.name}</h1>
-              <p className="mt-1 text-sm text-teal-50/90 sm:mt-1.5 sm:text-base">
+              <p className="mt-1 text-sm text-teal-50/90 sm:text-base">
                 Account book
                 {book.partner.phone ? ` · ${book.partner.phone}` : ""}
                 {" · "}
@@ -394,22 +522,73 @@ export default function PartnerBookPage() {
               </p>
             </div>
           </div>
-          <div className="rounded-xl bg-white/10 px-4 py-3 ring-1 ring-white/15 backdrop-blur-sm sm:px-5 sm:py-3.5">
-            <p className="flex items-center gap-1.5 text-sm font-semibold text-teal-100/90">
-              <Icon className="h-4 w-4">
-                <rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" />
-              </Icon>
-              Balance
-            </p>
-            <p className="mt-1 break-words text-2xl font-bold tabular-nums tracking-tight sm:text-3xl">{money(book.balance)}</p>
-            <p className="mt-1 text-xs text-teal-100/80">
-              Sales + profit − purchases − loss − payouts
-            </p>
+          <div className="grid min-w-0 shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:max-w-xl">
+            <div className="rounded-xl bg-white/10 px-4 py-3 ring-1 ring-white/15 backdrop-blur-sm sm:px-5">
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-teal-100/90">
+                <Icon className="h-4 w-4">
+                  <rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" />
+                </Icon>
+                Balance
+              </p>
+              <p className="mt-1 break-words text-2xl font-bold tabular-nums tracking-tight sm:text-3xl">{money(book.balance)}</p>
+              <p className="mt-1 text-xs text-teal-100/80">
+                Rs 900,000 − stock + profit − loss − payouts
+              </p>
+            </div>
+            <div className="rounded-xl bg-white/10 px-4 py-3 ring-1 ring-white/15 backdrop-blur-sm sm:px-5">
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-teal-100/90">
+                <Icon className="h-4 w-4">
+                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                </Icon>
+                Stock allotment
+              </p>
+              <p className="mt-1 break-words text-2xl font-bold tabular-nums tracking-tight sm:text-3xl">{money(stockAllotment)}</p>
+              <p className="mt-1 text-xs text-teal-100/80">Current stock · not affected by dates</p>
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="rounded-2xl border border-zinc-300 bg-white p-4 shadow-sm sm:p-5">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <p className="text-sm font-semibold text-zinc-900 sm:text-base">Choose dates</p>
+          <button
+            type="button"
+            onClick={downloadShot}
+            disabled={snapping}
+            title="Download snapshot"
+            aria-label="Download snapshot"
+            className="inline-flex shrink-0 items-center justify-center rounded-xl border border-zinc-300 bg-white p-2.5 text-zinc-800 shadow-sm hover:bg-zinc-50 disabled:opacity-50"
+          >
+            <Icon className="h-5 w-5">
+              <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+              <circle cx="12" cy="13" r="3" />
+            </Icon>
+          </button>
+        </div>
+        <div className="max-w-xs">
+          <PeriodSelect
+            value={activePeriod}
+            onChange={(id, f, t) => {
+              setPeriod(id);
+              setDateFrom(f);
+              setDateTo(t);
+            }}
+          />
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:max-w-lg sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-semibold text-zinc-800">From</span>
+            <DateInput value={dateFrom} onChange={setDateFrom} placeholder="From" />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-semibold text-zinc-800">To</span>
+            <DateInput value={dateTo} onChange={setDateTo} placeholder="To" />
+          </label>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {stats.map((s) => (
           <div key={s.label} className="min-w-0 rounded-2xl border border-zinc-300 bg-white p-3 shadow-sm sm:p-4">
             <p className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700 sm:text-sm">
@@ -452,17 +631,17 @@ export default function PartnerBookPage() {
           </h2>
           <p className="mt-0.5 text-sm text-zinc-600 sm:text-base">Credit vs debit volume</p>
           <div className="mt-5 flex h-3 overflow-hidden rounded-full bg-zinc-100">
-            <div className="bg-emerald-500" style={{ width: `${(book.credit / flowTotal) * 100}%` }} />
-            <div className="bg-zinc-400" style={{ width: `${(book.debit / flowTotal) * 100}%` }} />
+            <div className="bg-emerald-500" style={{ width: `${(periodCredit / flowTotal) * 100}%` }} />
+            <div className="bg-zinc-400" style={{ width: `${(periodDebit / flowTotal) * 100}%` }} />
           </div>
           <dl className="mt-5 space-y-2.5 text-base">
             <div className="flex justify-between gap-4">
               <dt className="text-zinc-700">Total in</dt>
-              <dd className="tabular-nums font-bold text-emerald-700">{money(book.credit)}</dd>
+              <dd className="tabular-nums font-bold text-emerald-700">{money(periodCredit)}</dd>
             </div>
             <div className="flex justify-between gap-4">
               <dt className="text-zinc-700">Total out</dt>
-              <dd className="tabular-nums font-bold text-zinc-900">{money(book.debit)}</dd>
+              <dd className="tabular-nums font-bold text-zinc-900">{money(periodDebit)}</dd>
             </div>
             <div className="flex justify-between gap-4 border-t border-zinc-200 pt-2.5">
               <dt className="text-zinc-700">Entries</dt>
@@ -536,41 +715,21 @@ export default function PartnerBookPage() {
               ))}
             </select>
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-zinc-700">
-              <span className="shrink-0 font-semibold">From</span>
-              <input
-                className="input min-w-0 flex-1 text-sm"
-                type="date"
-                value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-              />
-            </label>
-            <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-zinc-700">
-              <span className="shrink-0 font-semibold">To</span>
-              <input
-                className="input min-w-0 flex-1 text-sm"
-                type="date"
-                value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-              />
-            </label>
-            {ledgerFiltersActive && (
+          {ledgerFiltersActive && (
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
               <button
                 type="button"
                 className="rounded-lg px-3 py-2 text-sm font-semibold text-teal-800 ring-1 ring-teal-200 hover:bg-teal-50"
                 onClick={() => {
                   setLedgerType("");
                   setLedgerDir("all");
-                  setDateFrom("");
-                  setDateTo("");
                   setLedgerSearch("");
                 }}
               >
                 Clear filters
               </button>
-            )}
-          </div>
+            </div>
+          )}
           <p className="text-sm text-zinc-600">
             Showing {filteredLedger.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–
             {Math.min(currentPage * pageSize, filteredLedger.length)} of {filteredLedger.length}
@@ -845,6 +1004,10 @@ export default function PartnerBookPage() {
                   required
                   autoFocus
                 />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-sm font-semibold text-zinc-800">Date</span>
+                <DateInput value={entryDate} onChange={setEntryDate} placeholder="Date" />
               </label>
               <label className="block space-y-1.5">
                 <span className="text-sm font-semibold text-zinc-800">Note</span>

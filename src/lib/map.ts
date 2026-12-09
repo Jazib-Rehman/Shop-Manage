@@ -94,7 +94,7 @@ export function mapPurchase(d: any) {
     total: d.total,
     description: d.description ?? "",
     tripId: d.tripId ? String(d.tripId) : null,
-    date: (d.createdAt as Date).toISOString(),
+    date: new Date(d.date ?? d.createdAt).toISOString(),
   };
 }
 
@@ -153,7 +153,7 @@ export function mapSale(d: any) {
     customerId: d.customerId ? String(d.customerId) : null,
     dueDate: d.dueDate ? new Date(d.dueDate).toISOString() : null,
     paidAt: d.paidAt ? new Date(d.paidAt).toISOString() : null,
-    date: (d.createdAt as Date).toISOString(),
+    date: new Date(d.date ?? d.createdAt).toISOString(),
   };
 }
 

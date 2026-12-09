@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { defaultAllocations, validateAllocations } from "@/lib/allocations";
 import { weightedAvg } from "@/lib/avg";
+import { parseEntryDate } from "@/lib/calc";
 import { isAuthed, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { mapSale } from "@/lib/map";
@@ -24,6 +25,7 @@ export async function POST(req: Request) {
     amountPaid: amountPaidRaw,
     paymentStatus: mode = "paid",
     allocations: allocationsRaw,
+    date,
   } = body;
   const q = Number(qty);
   if (!productId || q <= 0) {
@@ -88,6 +90,7 @@ export async function POST(req: Request) {
     customerId: customerId || null,
     dueDate: paymentStatus !== "paid" && dueDate ? new Date(dueDate) : null,
     paidAt: paymentStatus === "paid" ? new Date() : null,
+    date: parseEntryDate(date),
   });
 
   await syncSaleLedger({
@@ -98,7 +101,7 @@ export async function POST(req: Request) {
     profitPerUnit: q > 0 ? (total - costTotal) / q : 0,
     allocations,
     label: `${product.name} · ${product.dimension}`,
-    occurredAt: doc.createdAt as Date,
+    occurredAt: (doc.date ?? doc.createdAt) as Date,
   });
 
   return NextResponse.json(mapSale(doc), { status: 201 });

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAlert } from "@/components/Alert";
 import { ProductSearchSelect } from "@/components/ProductSearchSelect";
+import { DateInput } from "@/components/DateInput";
 import {
   allocDisplay,
   allocFromInput,
@@ -11,7 +12,7 @@ import {
   type SaleAllocation,
   validateAllocations,
 } from "@/lib/allocations";
-import { money, sqft, qtyLabel, pricePerLabel, unitSuffix } from "@/lib/calc";
+import { money, sqft, qtyLabel, pricePerLabel, unitSuffix, lastEntryDate, rememberEntryDate } from "@/lib/calc";
 import type { Purchase } from "@/lib/types";
 import { productLabel } from "@/lib/types";
 import { useShop } from "@/lib/store";
@@ -56,6 +57,7 @@ export default function PurchasesPage() {
   const [qty, setQty] = useState("");
   const [unitCost, setUnitCost] = useState("");
   const [description, setDescription] = useState("");
+  const [date, setDate] = useState(lastEntryDate);
   const [allocations, setAllocations] = useState<SaleAllocation[]>([]);
   const [allocUnit, setAllocUnit] = useState<AllocUnit>("percent");
   const [shareWith, setShareWith] = useState(false);
@@ -118,6 +120,7 @@ export default function PurchasesPage() {
     setAllocations([]);
     setAllocUnit("percent");
     setShareWith(false);
+    setDate(lastEntryDate());
     setError("");
   };
 
@@ -139,6 +142,7 @@ export default function PurchasesPage() {
     setQty(String(r.qty));
     setUnitCost(String(r.unitCost));
     setDescription(r.description || "");
+    setDate(r.date.slice(0, 10));
     setError("");
     setOpen(true);
   };
@@ -189,8 +193,10 @@ export default function PurchasesPage() {
         qty: q,
         unitCost: c,
         description,
+        date,
         ...(!editId && shareWith ? { allocations } : {}),
       });
+      rememberEntryDate(date);
       close();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -393,7 +399,7 @@ export default function PurchasesPage() {
               </svg>
               From date
             </span>
-            <input className="input text-base" type="date" value={fFrom} onChange={(e) => setFFrom(e.target.value)} />
+            <DateInput value={fFrom} onChange={setFFrom} placeholder="From" />
           </label>
           <label className="block space-y-1.5 rounded-xl border border-zinc-200 bg-white p-3 text-sm shadow-sm">
             <span className="flex items-center gap-1.5 font-semibold text-zinc-800">
@@ -402,7 +408,7 @@ export default function PurchasesPage() {
               </svg>
               To date
             </span>
-            <input className="input text-base" type="date" value={fTo} onChange={(e) => setFTo(e.target.value)} />
+            <DateInput value={fTo} onChange={setFTo} placeholder="To" />
           </label>
           <label className="block space-y-1.5 rounded-xl border border-zinc-200 bg-white p-3 text-sm shadow-sm">
             <span className="flex items-center gap-1.5 font-semibold text-zinc-800">
@@ -635,6 +641,11 @@ export default function PurchasesPage() {
                   Marble · size
                 </span>
                 <ProductSearchSelect products={shop.products} value={productId} onChange={onProduct} placeholder="Select marble · size…" />
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-sm font-semibold text-zinc-800">Date</span>
+                <DateInput value={date} onChange={setDate} required />
               </label>
 
               <div className="grid grid-cols-2 gap-3">

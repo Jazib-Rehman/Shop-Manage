@@ -17,6 +17,7 @@ const PurchaseSchema = new Schema(
     total: { type: Number, required: true },
     description: { type: String, default: "" },
     tripId: { type: Types.ObjectId, ref: "Trip", default: null },
+    date: { type: Date, default: Date.now },
     /** Ownership % at buy time — used for balance, not changed when stock shares edit. */
     shares: { type: [ShareSchema], default: [] },
   },
