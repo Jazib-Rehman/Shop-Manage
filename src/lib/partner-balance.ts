@@ -46,7 +46,7 @@ const POOL_DEBIT = new Set(["purchase_share"]);
 export function chronologicalBalance(entries: Entry[]) {
   const sorted = [...entries]
     .filter((e) => !SKIP.has(e.type))
-    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    .sort((a, b) => new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime());
 
   let balance = 0;
   let capital = 0;
